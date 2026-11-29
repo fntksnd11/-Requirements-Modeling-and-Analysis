@@ -39,6 +39,30 @@ Scenario: Успішна купівля гри
   Given користувач авторизований та обрав гру
   When користувач підтверджує замовлення
   Then система змінює статус замовлення на Completed та оновлює USER_LIBRARY
+```
+
+**US-02: Оформлення замовлення (`UC-02`)**
+```gherkin
+Scenario: Успішна покупка
+  Given гра відсутня в USER_LIBRARY користувача
+  When користувач оформлює замовлення і Payment Gateway підтверджує платіж
+  Then замовлення отримує статус Completed, гра додається в USER_LIBRARY
+
+Scenario: Дублікат або DLC без базової гри
+  Given гра вже є в USER_LIBRARY або це DLC, а базової гри в користувача немає
+  When користувач оформлює замовлення
+  Then система повертає checkoutRejectedError, ORDER не створюється, запит у Payment Gateway не надсилається
+
+Scenario: Банк відхилив платіж
+  Given замовлення створено зі статусом Pending
+  When Payment Gateway повертає paymentFailed
+  Then замовлення отримує статус Cancelled, користувач отримує paymentDeclinedError, USER_LIBRARY не змінюється
+
+Scenario: Payment Gateway не відповів (розширення Лаби 4)
+  Given замовлення створено зі статусом Pending і запит на оплату надіслано
+  When відповідь не надійшла за 30 секунд після другої спроби
+  Then замовлення отримує статус Cancelled, користувач отримує paymentTimeoutError
+```
 
 
 
