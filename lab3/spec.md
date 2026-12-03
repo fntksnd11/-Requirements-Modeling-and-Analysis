@@ -1,5 +1,5 @@
 ## 1. Намір (Intent)
-Зобразити за допомогою діаграм процес придбання гри, у трьох сценаріях UC-02.
+Зобразити за допомогою діаграм процес придбання гри, у чотирьох сценаріях UC-02.
 
 ## 2. Актори та цілі
 - **Gamer**: покупець і гравець.
@@ -13,6 +13,7 @@
 - **[REQ-ST-04]**: **WHILE** замовлення перебуває у статусі `Pending`, система **SHALL** буде блокувати повторну покупку тієї самої позиції за допомогою блокування рядка БД (`SELECT ... FOR UPDATE`) .
 - **[REQ-CD-05]**: **IF** отримано підтвердження платежу, **THEN** система **SHALL** перевести замовлення в статус `Completed` та оновити `USER_LIBRARY` в межах локальної бази даних.
 - **[REQ-CD-06]**: **IF** обраний товар має `app_type = 'DLC'`, **THEN** система **SHALL** перевіряти наявність базової гри (`parent_game_id`) у бібліотеці користувача.
+- **[REQ-EV-07]**: **IF** `Payment Gateway` не повертає відповідь протягом 30 секунд, **THEN** система **SHALL** повторити запит на оплату не більше одного разу. Якщо друга спроба також завершується таймаутом, система **SHALL** перевести `ORDER` у статус `Cancelled` та повідомити `Gamer` через `paymentTimeoutError(orderId)`.
 
 ## 4. Нефункціональні вимоги (Non-Functional Requirements)
 - **[NFR-SEC-01] Безпека**: паролі зберігаються виключно у вигляді хешів (`USER.password_hash`).
@@ -48,16 +49,24 @@
 3. `OrderService` переводить замовлення у статус `Cancelled` (це знімає блокування на повторну покупку за вимогою `[R  EQ-ST-04]`).
 4. `Gamer` отримує повідомлення `paymentDeclinedError(orderId)`, а таблиця `USER_LIBRARY` залишається без змін.
 
+#### Сценарій 4: Payment Gateway не відповів (`model_timeout.md`)
+1. Початкові перевірки та створення `ORDER` у статусі `Pending` проходять так само, як у першому сценарії.
+2. `OrderService` надсилає `PaymentGateway.processPayment(orderId, amount)` і чекає 30 с. Відповіді немає.
+3. `OrderService` повторює `processPayment(orderId, amount)` з тим самим `orderId`; нове замовлення не створюється. Відповіді знову немає.
+4. `OrderService` переводить замовлення у статус `Cancelled`, що знімає блокування за `[REQ-ST-04]`.
+5. `Gamer` отримує `paymentTimeoutError(orderId)`, `USER_LIBRARY` залишається без змін.
+
 ## 6. Матриця трасування (Traceability Matrix)
 
 | Вимога ID | Тип | Прецеденти / Сценарії | Сутності БД (ЛР1) | Зв'язок | Статус |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **[REQ-UB-01]** | Функціональна | `UC-01` (Browse Catalog) | `USER`, `USER_LIBRARY`, `APP` | **M:N** | ✅ Covered |
 | **[REQ-EV-02]** | Функціональна | `UC-02` (Сценарій 1, 2) | `USER`, `APP`, `USER_LIBRARY` | **M:N** | ✅ Covered |
-| **[REQ-EV-03]** | Функціональна | `UC-02` (Сценарій 1, 3) | `ORDER`, `ORDER_ITEM`, `PaymentGateway` | **1:N** | ✅ Covered |
-| **[REQ-ST-04]** | Функціональна | `UC-02` (Сценарій 1, 3) | `ORDER`, `ORDER_ITEM` | **1:N** | ✅ Covered |
+| **[REQ-EV-03]** | Функціональна | `UC-02` (Сценарій 1, 3, 4) | `ORDER`, `ORDER_ITEM`, `PaymentGateway` | **1:N** | ✅ Covered |
+| **[REQ-ST-04]** | Функціональна | `UC-02` (Сценарій 1, 3, 4) | `ORDER`, `ORDER_ITEM` | **1:N** | ✅ Covered |
 | **[REQ-CD-05]** | Функціональна | `UC-02` (Сценарій 1) | `ORDER`, `USER_LIBRARY`, `PaymentGateway` | **M:N** | ✅ Covered |
 | **[REQ-CD-06]** | Функціональна | `UC-02` (Сценарій 2) | `APP` (`parent_game_id`), `USER_LIBRARY` | **Self-Ref** | ✅ Covered |
+| **[REQ-EV-07]** | Функціональна | `UC-02` (Сценарій 4) | `ORDER`, `PaymentGateway` | **1:N** | ✅ Covered |
 | **[NFR-SEC-01]** | Нефункціональна | Загальний контур безпеки | `USER` (`password_hash`) | **1:1** | ✅ Covered |
 | **[NFR-PERF-02]** | Нефункціональна | `UC-01` (Browse Catalog) | `APP`, `CATEGORY` | **M:N** | ✅ Covered |
 | **[NFR-REL-03]** | Нефункціональна | `UC-02` (Сценарій 1) | `ORDER`, `ORDER_ITEM`, `USER_LIBRARY` | **1:N** | ✅ Covered |
@@ -66,9 +75,9 @@
 - [AC-1] Вимоги сформульовано за синтаксисом EARS.
 - [AC-2] Забезпечено трасування між вимогами, сценаріями та сутностями ЛР1.
 - [AC-3] Описано нефункціональні вимоги та їхній вплив на сутності й транзакції.
-- [AC-4] Кожен із трьох сценаріїв `UC-02` має власну діаграму (`model_main.md`, `model_alt.md`, `model_declined.md`).
+- [AC-4] Кожен із чотирьох сценаріїв `UC-02` має власну діаграму (`model_main.md`, `model_alt.md`, `model_declined.md`, `model_timeout.md`).
 - [AC-5] Смуги активації (`activation bars`): головний координатор `OrderService` спрацьовує при отриманні `submitOrder` і деактивується лише після завершення всього сценарію.
 - [AC-6] Усі види методів (`submitOrder`, `validateOwnership`, `getAppDetails`, `processPayment` тощо).
 - [AC-7] Використано фрагменти (`loop`, `opt`, `break`, `rect`) відповідно до логіки сценарію.
 - [AC-8] Взаємодія з базою даних показана через явні звернення до сутностей `ORDER`, `ORDER_ITEM`, `USER_LIBRARY` та `APP`, зі створенням статусу `Pending` до виклику платіжного шлюзу.
-- [AC-9] Перевірка DLC через `CatalogService.getAppDetails(appId)` і `parent_game_id` присутня в усіх трьох сценаріях.
+- [AC-9] Перевірка DLC через `CatalogService.getAppDetails(appId)` і `parent_game_id` присутня в сценаріях 1, 3 і 4 (у сценарії 2 — із `break`).
