@@ -2,65 +2,84 @@
 
 ```mermaid
 flowchart TD
-    Start((" "))
+    Start((Початок))
 
     subgraph GAMER["Gamer"]
-        G1["Оформити замовлення:<br/>submitOrder(cartId)"]
-        G_rej["Отримати<br/>checkoutRejectedError(appId, reason)"]
-        G_ok["Отримати<br/>orderCompletedConfirmation(orderId)"]
-        G_dec["Отримати<br/>paymentDeclinedError(orderId)"]
-        G_to["Отримати<br/>paymentTimeoutError(orderId)"]
+        G1>"Надіслати запит на оформлення кошика<br/>submitOrder(cartId)"]
     end
 
-    subgraph ORDER["OrderService (разом з CatalogService і LibraryService)"]
-        O1["Взяти наступну позицію кошика (appId)"]
-        A1["CatalogService:<br/>getAppDetails(appId)"]
-        A2{"app_type = DLC?"}
-        A3["LibraryService:<br/>validateOwnership(userId, parentGameId)"]
+    subgraph ORDER["OrderService (координація CatalogService і LibraryService)"]
+        O1["Перевірити наступну позицію кошика"]
+        A1["Отримати тип товару та дані базової гри"]
+        A2{"Це DLC?"}
+        A3["Перевірити наявність базової гри"]
         A4{"Базова гра є?"}
-        R_base["reason = BASE_GAME_NOT_OWNED"]
-        B1["LibraryService:<br/>validateOwnership(userId, appId)"]
-        B2{"Товар уже куплений?"}
-        R_own["reason = ALREADY_OWNED"]
-        D2{"Є ще позиції в кошику?"}
-        C1["Створити ORDER зі статусом Pending<br/>і ORDER_ITEM (price_at_purchase);<br/>спроба = 1"]
-        S1["Надіслати PaymentGateway:<br/>processPayment(orderId, amount)"]
-        W1["Очікувати відповідь<br/>(таймер 30 с)"]
-        D3{"Що настало?"}
+        R_base["Визначити причину: BASE_GAME_NOT_OWNED"]
+        B1["Перевірити наявність товару в бібліотеці"]
+        B2{"Товар уже належить гравцю?"}
+        R_own["Визначити причину: ALREADY_OWNED"]
+        D2{"Залишилися позиції кошика?"}
+        C1["Створити замовлення Pending і зафіксувати позиції та ціни"]
+        S1>"Надіслати запит на оплату<br/>processPayment(orderId, amount)"]
+        W1@{ shape: event, label: "Очікувати відповідь платіжного шлюзу" }
+        D3{"Яка подія надійшла?"}
+        E_success@{ shape: event, label: "Отримано paymentSuccess" }
+        E_failed@{ shape: event, label: "Отримано paymentFailed" }
+        E_timeout@{ shape: event, label: "Сплив таймер 30 секунд" }
         Fork1@{ shape: fork, label: " " }
-        OK1["ORDER → Completed"]
-        OK2["addToLibrary(userId, appId)<br/>для кожної позиції"]
+        OK1["Позначити замовлення як Completed"]
+        OK2["Додати придбані позиції до бібліотеки"]
         Join1@{ shape: fork, label: " " }
-        OK3["Commit локальної транзакції"]
-        F1["ORDER → Cancelled"]
-        R1{"Спроба < 2?"}
-        R2["спроба = спроба + 1"]
-        T1["ORDER → Cancelled"]
+        OK3["Зафіксувати локальну транзакцію"]
+        F1["Скасувати замовлення після відмови"]
+        R1{"Це перший таймаут?"}
+        T1["Скасувати замовлення після другого таймауту"]
+        G_rej>"Надіслати Gamer checkoutRejectedError(appId, reason)"]
+        G_ok>"Надіслати Gamer orderCompletedConfirmation(orderId)"]
+        G_dec>"Надіслати Gamer paymentDeclinedError(orderId)"]
+        G_to>"Надіслати Gamer paymentTimeoutError(orderId)"]
     end
 
     subgraph PG["PaymentGateway"]
-        P1["Обробити платіж"]
+        P1["Обробити запит на оплату"]
+        PG_D{"Платіж підтверджено?"}
+        P_success>"Надіслати paymentSuccess(transactionId)"]
+        P_failed>"Надіслати paymentFailed(errorCode)"]
     end
 
-    End_rej(("Кінець:<br/>відхилено"))
-    End_ok(("Кінець:<br/>успіх"))
-    End_dec(("Кінець:<br/>банк відмовив"))
-    End_to(("Кінець:<br/>таймаут"))
+    subgraph RESULTS["Повідомлення Gamer"]
+        G_rej>"Надіслати checkoutRejectedError(appId, reason)"]
+        G_ok>"Надіслати orderCompletedConfirmation(orderId)"]
+        G_dec>"Надіслати paymentDeclinedError(orderId)"]
+        G_to>"Надіслати paymentTimeoutError(orderId)"]
+    end
+
+    End_rej((Відхилено))
+    End_ok((Успіх))
+    End_dec((Банк відмовив))
+    End_to((Таймаут))
 
     Start --> G1 --> O1 --> A1 --> A2
-    A2 -- "так" --> A3 --> A4
-    A2 -- "ні" --> B1
-    A4 -- "ні" --> R_base --> G_rej
-    A4 -- "так" --> B1
+    A2 -- Так --> A3 --> A4
+    A2 -- Ні --> B1
+    A4 -- Ні --> R_base --> G_rej --> End_rej
+    A4 -- Так --> B1
     B1 --> B2
-    B2 -- "так" --> R_own --> G_rej
-    B2 -- "ні" --> D2
-    G_rej --> End_rej
-    D2 -- "так" --> O1
-    D2 -- "ні" --> C1 --> S1 --> W1 --> D3
+    B2 -- Так --> R_own --> G_rej
+    B2 -- Ні --> D2
+    D2 -- Так --> O1
+    D2 -- Ні --> C1 --> S1 --> W1 --> D3
 
     S1 -. "processPayment" .-> P1
-    P1 -. "paymentSuccess / paymentFailed" .-> W1
+    P1 --> PG_D
+    PG_D -- "Так" --> P_success
+    PG_D -- "Ні" --> P_failed
+    P_success -. "paymentSuccess" .-> E_success
+    P_failed -. "paymentFailed" .-> E_failed
+    W1 -. "подія часу" .-> E_timeout
+    E_success --> D3
+    E_failed --> D3
+    E_timeout --> D3
 
     D3 -- "paymentSuccess" --> Fork1
     Fork1 --> OK1 --> Join1
@@ -68,15 +87,6 @@ flowchart TD
     Join1 --> OK3 --> G_ok --> End_ok
     D3 -- "paymentFailed" --> F1 --> G_dec --> End_dec
     D3 -- "таймаут" --> R1
-    R1 -- "так" --> R2 --> S1
-    R1 -- "ні" --> T1 --> G_to --> End_to
+    R1 -- "Так" --> S1
+    R1 -- "Ні" --> T1 --> G_to --> End_to
 ```
-
-## Шляхи діаграми
-
-| Шлях | Закінчується в | Сценарій |
-|---|---|---|
-| Початок → перевірки пройдено для всіх позицій → `Pending` → `paymentSuccess` → fork/join | Кінець: успіх | Сценарій 1 (успішна покупка) |
-| Початок → `Базова гра є? = ні` або `Товар уже куплений? = так` | Кінець: відхилено | Сценарій 2 (дублікат або DLC без базової гри) |
-| Початок → … → `paymentFailed` | Кінець: банк відмовив | Сценарій 3 (банк відхилив платіж) |
-| Початок → … → `таймаут` (двічі поспіль) | Кінець: таймаут | Сценарій 4 (розширення Лаби 4, у Лабі 3 його немає) |
