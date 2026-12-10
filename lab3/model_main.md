@@ -1,6 +1,7 @@
 # Sequence Model: Основний сценарій UC-02 (Успішна оплата)
 
 
+
 ```mermaid
 sequenceDiagram
     actor Gamer
@@ -44,16 +45,20 @@ sequenceDiagram
 
     rect rgba(100, 150, 255, 0.15)
         Note over OrderService,USER_LIBRARY: Local DB transaction — update ORDER and grant library entries atomically
-        OrderService->>+ORDER: updateStatus(orderId, 'Completed')
-        ORDER-->>-OrderService: updated
-        loop For each order item
-            OrderService->>+LibraryService: addToLibrary(userId, appId)
-            LibraryService->>+USER_LIBRARY: insert(userId, appId, added_date)
-            USER_LIBRARY-->>-LibraryService: inserted
-            LibraryService-->>-OrderService: libraryUpdated
+        par Позначити замовлення як Completed
+            OrderService->>+ORDER: updateStatus(orderId, 'Completed')
+            ORDER-->>-OrderService: updated
+        and Додати придбані позиції до USER_LIBRARY
+            loop For each order item
+                OrderService->>+LibraryService: addToLibrary(userId, appId)
+                LibraryService->>+USER_LIBRARY: insert(userId, appId, added_date)
+                USER_LIBRARY-->>-LibraryService: inserted
+                LibraryService-->>-OrderService: libraryUpdated
+            end
         end
-        Note over OrderService,USER_LIBRARY: Commit local transaction
+        Note over OrderService,USER_LIBRARY: Commit local transaction after both parallel operations
     end
 
     OrderService-->>-Gamer: orderCompletedConfirmation(orderId)
 ```
+
