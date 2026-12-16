@@ -36,59 +36,61 @@ package "Steam Digital Store — SYSTEM BOUNDARY" as Steam {
     component "UserLibraryRepository" as LibraryRepo
     component "CheckoutDataStore" as DataStore
     component "CheckoutUnitOfWork" as UoW
-    database "Steam Checkout Database" as DB
   }
+  database "Steam Checkout Database" as DB
 
-  ' Provided interfaces: lollipop notation (-())
-  UI -l-( "ICheckoutAPI" )
+  ' Required interfaces use socket notation (-l-(); provided interfaces use lollipop notation (-()).
+  UI -l-( "ICheckoutAPI"
   API -() "ICheckoutAPI"
-  API -l-( "IOrderUseCases" )
+  API -l-( "IOrderUseCases"
   OrderSvc -() "IOrderUseCases"
 
-  OrderSvc -l-( "ICatalogQuery" )
+  OrderSvc -l-( "ICatalogQuery"
   CatalogSvc -() "ICatalogQuery"
-  OrderSvc -l-( "ILibraryOwnership" )
-  OrderSvc -l-( "ILibraryGrant" )
+  OrderSvc -l-( "ILibraryOwnership"
+  OrderSvc -l-( "ILibraryGrant"
   LibrarySvc -() "ILibraryOwnership"
   LibrarySvc -() "ILibraryGrant"
 
-  CatalogSvc -l-( "IAppRepository" )
+  CatalogSvc -l-( "IAppRepository"
   AppRepo -() "IAppRepository"
-  OrderSvc -l-( "IOrderRepository" )
+  OrderSvc -l-( "IOrderRepository"
   OrderRepo -() "IOrderRepository"
-  OrderSvc -l-( "IOrderItemRepository" )
+  OrderSvc -l-( "IOrderItemRepository"
   ItemRepo -() "IOrderItemRepository"
-  LibrarySvc -l-( "IUserLibraryRepository" )
+  LibrarySvc -l-( "IUserLibraryRepository"
   LibraryRepo -() "IUserLibraryRepository"
 
   ' Shared persistence abstraction for all repositories and UoW
-  AppRepo -l-( "ICheckoutDataStore" )
-  OrderRepo -l-( "ICheckoutDataStore" )
-  ItemRepo -l-( "ICheckoutDataStore" )
-  LibraryRepo -l-( "ICheckoutDataStore" )
-  UoW -l-( "ICheckoutDataStore" )
+  AppRepo -l-( "ICheckoutDataStore"
+  OrderRepo -l-( "ICheckoutDataStore"
+  ItemRepo -l-( "ICheckoutDataStore"
+  LibraryRepo -l-( "ICheckoutDataStore"
+  UoW -l-( "ICheckoutDataStore"
   DataStore -() "ICheckoutDataStore"
-  DataStore -l-( "IDatabaseConnection" )
+  DataStore -l-( "IDatabaseConnection"
   DB -() "IDatabaseConnection"
 
   ' Transaction lifecycle is explicitly owned by OrderService
-  OrderSvc -l-( "IUnitOfWork" )
+  OrderSvc -l-( "IUnitOfWork"
   UoW -() "IUnitOfWork"
 
-  OrderSvc -l-( "IPaymentPort" )
+  OrderSvc -l-( "IPaymentPort"
   PaymentAdapter -() "IPaymentPort"
 }
 
 cloud "Payment Gateway\n(external system)" as PG
-PaymentAdapter -l-( "IPaymentProvider" )
+PaymentAdapter -l-( "IPaymentProvider"
 PG -() "IPaymentProvider"
 
 Gamer --> UI : checkout interaction
 
 note bottom of OrderSvc
-  OrderService owns the local transaction lifecycle:
-  begin → update ORDER + insert USER_LIBRARY → commit/rollback.
-  Repositories share the same request-scoped persistence session.
+  OrderService owns the local transaction lifecycle through IUnitOfWork.
+  After paymentSuccess, fork the ORDER update and USER_LIBRARY grant; join
+  only after both logical branches complete, then commit (or rollback).
+  Both repositories use one request-scoped transaction context. The persistence
+  adapter may serialize DB commands when its ORM/session is not concurrency-safe.
   External payment is completed before this local ACID transaction.
 end note
 
@@ -101,7 +103,6 @@ legend right
   |= UML interface notation |= Meaning |
   | circle / lollipop | Provided interface |
   | socket / half-circle | Required interface |
-  | dashed dependency | Not used as a substitute for interface ports |
 endlegend
 @enduml
 ```
