@@ -1,0 +1,103 @@
+@startuml
+' Steam Digital Store — UC-02 Checkout Order
+' Source of truth: this PlantUML block. Render this block to SVG/PNG.
+title Steam Digital Store — UML Component Diagram (UC-02 Checkout Order)
+left to right direction
+skinparam componentStyle uml2
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultTextAlignment center
+skinparam linetype ortho
+skinparam ArrowColor #475569
+skinparam ComponentBorderColor #334155
+skinparam ComponentBackgroundColor #F8FAFC
+skinparam InterfaceBorderColor #0F766E
+skinparam InterfaceBackgroundColor #ECFDF5
+skinparam DatabaseBorderColor #334155
+
+actor "Gamer" as Gamer
+
+package "Steam Digital Store — SYSTEM BOUNDARY" as Steam {
+  component "Steam Client UI" as UI
+  component "Checkout API" as API
+  component "OrderService" as OrderSvc
+  component "CatalogService" as CatalogSvc
+  component "LibraryService" as LibrarySvc
+  component "Payment Gateway Adapter" as PaymentAdapter
+
+  package "Data Access Layer" as DAL {
+    component "AppRepository" as AppRepo
+    component "OrderRepository" as OrderRepo
+    component "OrderItemRepository" as ItemRepo
+    component "UserLibraryRepository" as LibraryRepo
+    component "CheckoutDataStore" as DataStore
+    component "CheckoutUnitOfWork" as UoW
+  }
+  database "Steam Checkout Database" as DB
+
+  ' Required interfaces use socket notation (-l-(); provided interfaces use lollipop notation (-()).
+  UI -l-( "ICheckoutAPI"
+  API -() "ICheckoutAPI"
+  API -l-( "IOrderUseCases"
+  OrderSvc -() "IOrderUseCases"
+
+  OrderSvc -l-( "ICatalogQuery"
+  CatalogSvc -() "ICatalogQuery"
+  OrderSvc -l-( "ILibraryOwnership"
+  OrderSvc -l-( "ILibraryGrant"
+  LibrarySvc -() "ILibraryOwnership"
+  LibrarySvc -() "ILibraryGrant"
+
+  CatalogSvc -l-( "IAppRepository"
+  AppRepo -() "IAppRepository"
+  OrderSvc -l-( "IOrderRepository"
+  OrderRepo -() "IOrderRepository"
+  OrderSvc -l-( "IOrderItemRepository"
+  ItemRepo -() "IOrderItemRepository"
+  LibrarySvc -l-( "IUserLibraryRepository"
+  LibraryRepo -() "IUserLibraryRepository"
+
+  ' Shared persistence abstraction for all repositories and UoW
+  AppRepo -l-( "ICheckoutDataStore"
+  OrderRepo -l-( "ICheckoutDataStore"
+  ItemRepo -l-( "ICheckoutDataStore"
+  LibraryRepo -l-( "ICheckoutDataStore"
+  UoW -l-( "ICheckoutDataStore"
+  DataStore -() "ICheckoutDataStore"
+  DataStore -l-( "IDatabaseConnection"
+  DB -() "IDatabaseConnection"
+
+  ' Transaction lifecycle is explicitly owned by OrderService
+  OrderSvc -l-( "IUnitOfWork"
+  UoW -() "IUnitOfWork"
+
+  OrderSvc -l-( "IPaymentPort"
+  PaymentAdapter -() "IPaymentPort"
+}
+
+cloud "Payment Gateway\n(external system)" as PG
+PaymentAdapter -l-( "IPaymentProvider"
+PG -() "IPaymentProvider"
+
+Gamer --> UI : checkout interaction
+
+note bottom of OrderSvc
+  OrderService owns the local transaction lifecycle through IUnitOfWork.
+  After paymentSuccess, fork the ORDER update and USER_LIBRARY grant; join
+  only after both logical branches complete, then commit (or rollback).
+  Both repositories use one request-scoped transaction context. The persistence
+  adapter may serialize DB commands when its ORM/session is not concurrency-safe.
+  External payment is completed before this local ACID transaction.
+end note
+
+note bottom of API
+  userId is resolved from the authenticated server-side
+  request principal; it is not accepted from the UI payload.
+end note
+
+legend right
+  |= UML interface notation |= Meaning |
+  | circle / lollipop | Provided interface |
+  | socket / half-circle | Required interface |
+endlegend
+@enduml
