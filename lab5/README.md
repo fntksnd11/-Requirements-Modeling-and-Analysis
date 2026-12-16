@@ -1,4 +1,3 @@
-
 # Лабораторна робота №5 — UML Component Diagram
 
 **Предметна область:** Steam Digital Store. **Фокус:** UC-02 Checkout Order.
@@ -12,3 +11,4 @@
 - `prompt.md` — журнал ітерацій та фідбеку.
 - `model.puml` — копія PlantUML-блоку з `model.md` для швидкого копіювання;
 - `render-preview.svg` лише допоміжний ручний preview. 
+- `render.svg` і `render.png` - наші фактичні рендери 
