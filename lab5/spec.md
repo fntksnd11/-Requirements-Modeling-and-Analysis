@@ -1,20 +1,18 @@
 ## 1. Намір і межі
-Описати архітектурну декомпозицію UC-02 `Checkout Order` платформи Steam. Межа системи охоплює Steam Client UI, Checkout API, прикладні сервіси, адаптер оплати, Data Access та локальну БД. `Gamer` і `Payment Gateway` розташовані поза межею.
+Треба описати архітектурну декомпозицію UC-02 `Checkout Order` платформи Steam. Межа системи охоплює Steam Client UI, Checkout API, прикладні сервіси, адаптерний сервіс оплати, Data Access та локальну базу даних. `Gamer` і `Payment Gateway` розташовані поза межею роботи головного сервісуSteam (уяви) .
 
 ## 2. Компоненти
-* **Steam Client UI** — отримує `cartId`, надсилає запит до checkout API та відображає результат гравцю; не передає `userId` як довірене поле.
-* **Checkout API** — головний вхідний пункт бекенду; приймає запит на оформлення замовлення, визначає особу користувача з автентифікованих даних серверного запиту та передає управління `OrderService`.
-* **OrderService** — координує бізнес-логіку UC-02: перевірки, створення записів `ORDER`/`ORDER_ITEM`, ініціювання оплати, а також керування транзакцією (підтвердження та скасування).
-* **CatalogService** — надає дані про ігри та товари, зокрема `app_type` і `parent_game_id`.
-* **LibraryService** — перевіряє наявність права власності на базову гру або товар та додає придбані позиції до `USER_LIBRARY`.
-* **Payment Gateway Adapter** — посередник для взаємодії із зовнішніми платіжними системами; не є самою платіжною системою.
-* **Data Access** — `AppRepository`, `OrderRepository`, `OrderItemRepository`, `UserLibraryRepository`; абстрагують прямий SQL/ORM доступ через спільний `CheckoutDataStore`.
-* **CheckoutUnitOfWork** — реалізує `IUnitOfWork` (`begin`, `commit`, `rollback`) у межах тієї самої request-scoped сесії збереження даних, з якою працюють репозиторії.
-* **Steam Checkout Database** — зберігає `APP`, `ORDER`, `ORDER_ITEM`, `USER_LIBRARY` та інші сутності моделі даних, деталі яких не розкриваються в межах цього опису.
-
+- **Steam Client UI** — такий компонент який збирає `cartId`, викликає checkout API та показує результат Gamer.Важливе уточненя,не передає `userId` як повністю довірене поле.
+- **Checkout API** — вхідна точка Backend; приймає checkout-запит, визначає особу користувача  з автентифікованого серверного запиту(request principal) і викликає OrderService.
+- **OrderService** — відповідає за бізнес-логіку оформлення замовлення (UC-02): перевірки, створення `ORDER`/`ORDER_ITEM`, запит оплати, керування транзакцією завершення та скасування. Є власником так координатором транзакційного сценарію.
+- **CatalogService** — надає дані `APP`, зокрема `app_type` і `parent_game_id`.
+- **LibraryService** — перевіряє володіння базовою грою/товаром та додає придбані позиції до `USER_LIBRARY`.
+- **Payment Gateway Adapter** — такий ось компонент який забезпечує взаємодію з зовнішньою платіжною системою ,посередник але не сам шлюз.
+- **Data Access** — `AppRepository`, `OrderRepository`, `OrderItemRepository`, `UserLibraryRepository`; ізолюють SQL/ORM доступ через спільний `CheckoutDataStore`.
+- **CheckoutUnitOfWork** — реалізує фаткичну одиницю роботи `IUnitOfWork` (`begin`, `commit`, `rollback`) над тією самою request-scoped persistence session, яка прив'язана до конкретного запиту і її юзають репозиторії.
+- **Steam Checkout Database** — зберігає `APP`, `ORDER`, `ORDER_ITEM`, `USER_LIBRARY` та інші сутності ER-моделі, які не деталізуються цим UC.
 
 ## 3. Provided / required interfaces
-Точні напрямки та UML-позначення наведені в `model.md`: компонент, що надає інтерфейс, має леденец (provided); компонент, який споживає інтерфейс, має розетку (required).
 
 | Інтерфейс | Provided by | Required by | Контракт / призначення |
 |---|---|---|---|
@@ -34,34 +32,33 @@
 | `IPaymentProvider` | Payment Gateway (зовнішній) | Payment Gateway Adapter | `processPayment(orderId, amount)`. |
 
 ## 4. Межа та життєвий цикл транзакції
-`OrderService` керує локальною ACID-транзакцією через required-інтерфейс `IUnitOfWork`, який надає `CheckoutUnitOfWork`. Після `paymentSuccess`:
-1. `OrderService` викликає `IUnitOfWork.begin()`.
-2. Оновлює `ORDER` до `Completed` через `OrderRepository`.
-3. Викликає `LibraryService.addToLibrary(userId, appId)`; `UserLibraryRepository` записує `USER_LIBRARY` через той самий request-scoped `CheckoutDataStore`/контекст транзакції.
-4. Якщо обидві зміни успішні — `commit()`; інакше — `rollback()`.
+Для забезпечення цілоності всіх наших даних при обробці змолень ,`OrderService` керує локальною ACID-транзакцією через required-інтерфейс `IUnitOfWork`, який надає `CheckoutUnitOfWork`. Після `paymentSuccess`:
+1. `OrderService` викликає і розпочинає транзацкію  `IUnitOfWork.begin()`.
+2. Запускає дві незалежні логічні гілки fork/join, як у `lab3/model_main.md` та `lab4/model.md`: оновлення `ORDER` до `Completed` через `OrderRepository` і додавання придбаних позицій до `USER_LIBRARY` через `LibraryService`/`UserLibraryRepository`.
+3. Очікує завершення обох гілок (join). Лише після успішного завершення обох викликає `commit()`; у разі будь-якої помилки в одній з гілок, вся транзакція буде відкинута `(rollback())`.
 
 ## 5. Узгодження з попередніми моделями
 - `APP.app_type`, `APP.parent_game_id` → CatalogService / `IAppRepository`.
 - `USER_LIBRARY` → LibraryService / `IUserLibraryRepository`.
 - `ORDER.status`, `ORDER.user_id`, `ORDER.total_amount` → OrderService / `IOrderRepository`.
 - `ORDER_ITEM.order_id`, `app_id`, `price_at_purchase` → OrderService / `IOrderItemRepository`.
-- `submitOrder`, `getAppDetails`, `validateOwnership`, `processPayment`, `paymentSuccess`, `paymentFailed`, `paymentTimeoutError` → контракти й компоненти, що відображають повідомлення ЛР3.
-- ACID-вимога для локального завершення `ORDER` + `USER_LIBRARY` реалізована через `IUnitOfWork`, потрібний OrderService.
+- `submitOrder`, `getAppDetails`, `validateOwnership`, `processPayment`, `paymentSuccess`, `paymentFailed`, `paymentTimeoutError` → контракти й компоненти, що відображають повідомлення лабочки3.
+- ACID-вимога для локального завершення операції `ORDER` + `USER_LIBRARY` реалізована через `IUnitOfWork`, потрібний OrderService.
 
 ## 6. Результати UC-02
-UC-02 має **чотири сценарії результату**: (1) успішна покупка; (2) відхилення до створення замовлення через дублікат або відсутню базову гру для DLC; (3) платіж відхилено шлюзом; (4) шлюз не відповідає. У четвертому сценарії є **два послідовні очікування відповіді**: початковий таймаут 30 секунд і один повторний запит з тим самим `orderId`, після якого відбувається другий таймаут. Після другого таймауту — `Cancelled` і `paymentTimeoutError`.
+UC-02 охоплює чотири основні сценарії розвитку подій: успішне завершення покупки, відхилення на етапі формування замовлення (через наявність дубліката або відсутність необхідної базової гри для DLC), відхилення платежу з боку платіжного шлюзу, або ж повна відсутність реакції від шлюзу. У випадку, коли шлюз не відповідає, передбачено два послідовні періоди очікування відповіді: перший триває 30 секунд, а після нього робиться повторний запит з тим самим orderId, який також має свій часовий ліміт. Важливо зазначити, що це один сценарій, який включає два послідовні таймаути, а не окремий п'ятий результат. Після другого невдалого очікування відповіді, статус замовлення буде змінено на Cancelled, і буде зареєстровано помилку paymentTimeoutError.
 
-## 8. Зовнішні інтеграції та виключення
-- **Payment Gateway** — єдина зовнішня інтеграція, явно присутня в моделях UC-02.
-- **SMS/Email** — не додаються: у попередніх моделях окремого каналу не визначено.
-- **OAuth/External Identity** — не додається: `NFR-SEC-01` щодо `password_hash` і TLS не підтверджує зовнішнього Identity Provider. Джерело `userId` описане як припущення про вже автентифікований серверний principal.
-- `CART` не є сутністю ЛР1; `cartId` трактується як вхідний ідентифікатор кошика, а не як нова таблиця цієї моделі.
+## 7. Зовнішні інтеграції та виключення
+- **Payment Gateway** — єдина зовнішня ізольована інтеграція, яка була додана в моделях UC-02.
+- **SMS/Email** — не додаються: бо вони не створені в попередніх моделях.
+- **OAuth/External Identity** — не додається: `NFR-SEC-01` щодо `password_hash` і TLS не потребує явного підтвердженя зовнішнього Identity Provider. Джерело `userId` описане як таке припущення про вже автентифікований серверний principal.
+- `CART` не є сутністю лаби1; `cartId` має роль хідного ідентифікатор кошика, а не як нова таблиця цієї моделі.
 
-## 9. Критерії прийняття
-- AC-1: межа Steam Checkout і зовнішній Payment Gateway чіткі.
-- AC-2: UI, API, сервіси, Data Access і БД показані.
-- AC-3: provided/required інтерфейси мають імена, контракти й відповідні UML-символи.
-- AC-4: OrderService явно керує локальною транзакцією через IUnitOfWork; Payment Gateway не включений до неї.
-- AC-5: походження `userId` зафіксоване як серверне припущення та відкрите питання.
-- AC-6: чотири сценарії UC-02 описані без плутанини між кількістю сценаріїв і кількістю таймаутів у сценарії 4.
-- AC-7: компоненти й залежності трасуються до `lab1/model.md`, `lab2/spec.md`, `lab3/model_*.md`, `lab4/model.md`.
+## 8. Критерії прийняття
+- AC-1: чітко розмежовано Steam Checkout і зовнішній Payment Gateway.
+- AC-2: показані UI, API, сервіси, Data Access і БД.
+- AC-3: кожен компонент має чіткр віизначену функціональну роль, provided/required,інші інтерфейси мають конкретні назви та призначення.
+- AC-4: Payment Gateway виконує взаємодію через окремий адаптер; локальна база ізольована від інших платіжних операцій ззовні.
+- AC-5: компоненти й залежності трасуються до `lab1/model.md`, `lab2/spec.md`, `model_declined.md`, `model_main.md`,`model_timeout.md`, `model_alt.md`, `lab4/model.md`.
+- AC-6: фактично виключені інтеграції SMS/Email/OAuth,бо вони  не підтверджені попередніми моделями,тому позначено як явно поза межами цієї моделі.
+- AC-7: чотири сценарії UC-02 описані без плутанини між кількістю сценаріїв і кількістю таймаутів у сценарії 4.
