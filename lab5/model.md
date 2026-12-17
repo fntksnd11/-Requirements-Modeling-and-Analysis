@@ -56,11 +56,11 @@ cloud "Payment Gateway\n(external system)" as PG
 
 ' --- boundary ports ---
 Gamer --> UI_in : checkout
-PAY_out -( IPaymentProvider
+PAY_out ..> IPaymentProvider
 ' --- end boundary ports ---
 
 ' UI -> API (replaceable provider: interface)
-UI -( ICheckoutAPI
+UI ..> ICheckoutAPI
 ICheckoutAPI -- API
 
 ' API -> OrderService
@@ -74,7 +74,7 @@ OrderSvc ..> ItemRepo : IOrderItemRepository
 OrderSvc ..> UoW : IUnitOfWork
 
 ' OrderService -> payment adapter -> external gateway (replaceable providers: interfaces)
-OrderSvc -( IPaymentPort
+OrderSvc ..> IPaymentPort
 IPaymentPort -- PaymentAdapter
 IPaymentProvider -- PG
 
@@ -105,7 +105,7 @@ end note
 legend right
   |= Notation |= Meaning |
   | interface -- component | Provided interface (replaceable provider) |
-  | component -( interface | Required interface (socket) |
+  | component ..> interface | Required interface |
   | component ..> component : IName | Dependency on the IName contract |
 endlegend
 @enduml
