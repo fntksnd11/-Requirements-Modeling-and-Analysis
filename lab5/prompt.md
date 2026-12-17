@@ -26,5 +26,5 @@
 - Додано `IUnitOfWork`, required для OrderService і provided CheckoutUnitOfWork; визначено, що OrderService керує begin/commit/rollback, а репозиторії використовують спільну request-scoped persistence session.
 - Уточнено, що UC-02 має чотири сценарії; четвертий містить два послідовні таймаути (початковий та після одного повтору).
 - Повторно узгоджено `spec.md`, `audit.md` та діаграму.
-- **Збережені файли:**  `spec.md`,`render-preview.svg`(6037344,8512528).
+- **Збережені файли:**  `spec.md`,(6037344,8512528).
 
