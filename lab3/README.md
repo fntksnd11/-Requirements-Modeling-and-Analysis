@@ -7,5 +7,5 @@
 - [`model_timeout.md`](model_timeout.md) — сценарій 4: Payment Gateway не відповів, повтор і скасування.
 - [`adr.md`](adr.md) — архітектурне рішення щодо пояснення діаграм.
 - [`prompt.md`](prompt.md) — журнал AI-аудиту.
-- [`DEFENCE.md`](DEFENCE.md) —головний файл проекту.
+- [`DEFENSE.md`](DEFENSE.md) —головний файл проекту.
 
