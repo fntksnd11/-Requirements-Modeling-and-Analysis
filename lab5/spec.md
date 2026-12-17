@@ -1,49 +1,70 @@
 ## 1. Намір і межі
-Треба описати архітектурну декомпозицію UC-02 `Checkout Order` платформи Steam. Межа системи охоплює Steam Client UI, Checkout API, прикладні сервіси, адаптерний сервіс оплати, Data Access та локальну базу даних. `Gamer` і `Payment Gateway` розташовані поза межею роботи головного сервісуSteam (уяви) .
+У цій роботі описується архітектурна декомпозиція сценарію UC-02 `Checkout Order` платформи Steam. Мета моделі показати основні компоненти системи, їхні інтерфейси, залежності та межі взаємодії із зовнішніми системами.
+Межа системи охоплює Steam Client UI, Checkout API, прикладні сервіси і шлюз, адаптерний сервіс оплати який напряму не взаємодіє, Data Access та локальну базу даних Steam Checkout. `Gamer` і `Payment Gateway` розташовані поза межею головного сервісу Steam. При цьому платіжний шлюз не є частиною Steam Checkout: взаємодія з ним виконується через окремий метод- адаптер.
+
 
 ## 2. Компоненти
-- **Steam Client UI** — такий компонент який збирає `cartId`, викликає checkout API та показує результат Gamer.Важливе уточненя,не передає `userId` як повністю довірене поле.
-- **Checkout API** — вхідна точка Backend; приймає checkout-запит, визначає особу користувача  з автентифікованого серверного запиту(request principal) і викликає OrderService.
-- **OrderService** — відповідає за бізнес-логіку оформлення замовлення (UC-02): перевірки, створення `ORDER`/`ORDER_ITEM`, запит оплати, керування транзакцією завершення та скасування. Є власником так координатором транзакційного сценарію.
+
+- **Steam Client UI** — такий компонент який відповідає за збір індентифікатора кошика `cartId`, ініціює виклик Checkout API та показує результат оформлення замовлення користувачу (`Gamer`). Важливо, що UI не передає `userId` як повністю надійні дані,тобто ззовні.
+- **Checkout API** — точка початку серверної частини Backendу. Отримує checkout-запит, визначає особу користувача за допомогю отриманих даних запиту сервера (`request principal`) і викликає OrderService.
+- **OrderService** — керує усією логікою оформлення замолвення (UC-02): виконує необхідні перевірки, створення `ORDER`/`ORDER_ITEM`, запит оплати, відповідає за успішне завершення або скасування транзакціх. Є власником і координатором транзакційного сценарію.
 - **CatalogService** — надає дані `APP`, зокрема `app_type` і `parent_game_id`.
-- **LibraryService** — перевіряє володіння базовою грою/товаром та додає придбані позиції до `USER_LIBRARY`.
-- **Payment Gateway Adapter** — такий ось компонент який забезпечує взаємодію з зовнішньою платіжною системою ,посередник але не сам шлюз.
-- **Data Access** — `AppRepository`, `OrderRepository`, `OrderItemRepository`, `UserLibraryRepository`; ізолюють SQL/ORM доступ через спільний `CheckoutDataStore`.
-- **CheckoutUnitOfWork** — реалізує фаткичну одиницю роботи `IUnitOfWork` (`begin`, `commit`, `rollback`) над тією самою request-scoped persistence session, яка прив'язана до конкретного запиту і її юзають репозиторії.
-- **Steam Checkout Database** — зберігає `APP`, `ORDER`, `ORDER_ITEM`, `USER_LIBRARY` та інші сутності ER-моделі, які не деталізуються цим UC.
+- **LibraryService** — перевіряє чи є право власності у користувача на гру або длс ,якщо товар все таки придбано ,додає у  `USER_LIBRARY`.
+- **Payment Gateway Adapter** —Це окремий проміжний компонент, який забезпечує зв'язок між системою Steam та зовнішніми платіжними системами. Він перетворює внутрішні запити на оплату у формат, зрозумілий зовнішньому платіжному провайдеру, і потім повертає результат операції у стандартизованому вигляді.
+- **Data Access** — це такий шар ,що містить репозиторії `AppRepository`, `OrderRepository`, `OrderItemRepository` і `UserLibraryRepository`. Ці репозиторії забезпечують ізоляцюю SQL/ORM-доступ до даних через спільний `CheckoutDataStore`.
+- **CheckoutUnitOfWork** — реалізує фактичну одиницю роботи `IUnitOfWork` (`begin`, `commit`, `rollback`) над тією самою request-scoped persistence session, яка прив'язана до конкретного запиту та використовується репозиторіями.
+- **Steam Checkout Database** — локальна база даних, яка зберігає такі сутності `APP`, `ORDER`, `ORDER_ITEM`, `USER_LIBRARY` та інші сутності ER-моделі, що не деталізуються в межах цього UC.
 
 ## 3. Provided / required interfaces
 
+На діаграмі формальними інтерфейсами з позначеннями льодяник provided/ розетка required показані три основні точки взаємодії.
+
+### Інтерфейси, відображені на діаграмі
+
 | Інтерфейс | Provided by | Required by | Контракт / призначення |
 |---|---|---|---|
-| `ICheckoutAPI` | Checkout API | Steam Client UI | `submitOrder(cartId)`; контекст користувача визначається сервером. |
+| `ICheckoutAPI` | Checkout API | Steam Client UI |інтерфпйс призначений для відправленя замовлення через `submitOrder(cartId)`; інформація о користувачі визначається на сервеі і гарантує безпеку. |
+| `IPaymentPort` | Payment Gateway Adapter | OrderService | Стандартизований контракт для виконання платежів ,використовує для відправик запитів оплату в уніфікованому форматі,незалежно від платіжного шлюзу. |
+| `IPaymentProvider` | Payment Gateway | Payment Gateway Adapter | `processPayment(orderId, amount)`; зовнішній контракт який описує вза'модію з реальним платіжним шлюзом. |
+
+### Контракти, показані залежностями
+
+| Контракт | Надає | Використовує | Призначення |
+|---|---|---|---|
 | `IOrderUseCases` | OrderService | Checkout API | `checkout(userId, cartId)`. |
-| `ICatalogQuery` | CatalogService | OrderService | `getAppDetails(appId)`; `app_type`, `parent_game_id`. |
+| `ICatalogQuery` | CatalogService | OrderService | `getAppDetails(appId)`; отримання `app_type` і `parent_game_id`. |
 | `ILibraryOwnership` | LibraryService | OrderService | `validateOwnership(userId, appId/parentGameId)`. |
 | `ILibraryGrant` | LibraryService | OrderService | `addToLibrary(userId, appId)`. |
-| `IAppRepository` | AppRepository | CatalogService | Читання `APP`. |
-| `IOrderRepository` | OrderRepository | OrderService | Створення/оновлення `ORDER`. |
+| `IAppRepository` | AppRepository | CatalogService | Читання даних `APP`. |
+| `IOrderRepository` | OrderRepository | OrderService | Створення та оновлення `ORDER`. |
 | `IOrderItemRepository` | OrderItemRepository | OrderService | Створення позицій `ORDER_ITEM`. |
-| `IUserLibraryRepository` | UserLibraryRepository | LibraryService | Читання/запис `USER_LIBRARY`. |
+| `IUserLibraryRepository` | UserLibraryRepository | LibraryService | Читання та запис `USER_LIBRARY`. |
 | `ICheckoutDataStore` | CheckoutDataStore | Усі репозиторії та CheckoutUnitOfWork | Спільна сесія доступу до локального сховища. |
-| `IUnitOfWork` | CheckoutUnitOfWork | OrderService | `begin/commit/rollback` локальної транзакції. |
-| `IDatabaseConnection` | Steam Checkout Database | CheckoutDataStore | З’єднання з БД. |
-| `IPaymentPort` | Payment Gateway Adapter | OrderService | Нормалізований платіжний контракт. |
-| `IPaymentProvider` | Payment Gateway (зовнішній) | Payment Gateway Adapter | `processPayment(orderId, amount)`. |
+| `IUnitOfWork` | CheckoutUnitOfWork | OrderService | `begin()`, `commit()`, `rollback()` для локальної транзакції. |
+| `IDatabaseConnection` | Steam Checkout Database | CheckoutDataStore | Підключення до локальної бази даних. |
 
 ## 4. Межа та життєвий цикл транзакції
-Для забезпечення цілоності всіх наших даних при обробці змолень ,`OrderService` керує локальною ACID-транзакцією через required-інтерфейс `IUnitOfWork`, який надає `CheckoutUnitOfWork`. Після `paymentSuccess`:
-1. `OrderService` викликає і розпочинає транзацкію  `IUnitOfWork.begin()`.
-2. Запускає дві незалежні логічні гілки fork/join, як у `lab3/model_main.md` та `lab4/model.md`: оновлення `ORDER` до `Completed` через `OrderRepository` і додавання придбаних позицій до `USER_LIBRARY` через `LibraryService`/`UserLibraryRepository`.
-3. Очікує завершення обох гілок (join). Лише після успішного завершення обох викликає `commit()`; у разі будь-якої помилки в одній з гілок, вся транзакція буде відкинута `(rollback())`.
+
+Щоб гарантувати надійність даних при обробці замовлення, сервіс `OrderService` використовує локальну ACID-транзакцію. Ця транзакція керується через інтерфейс `IUnitOfWork`, який надається `CheckoutUnitOfWork`.
+
+Після успішного підтвердження платежу `(paymentSuccess)`:
+
+`OrderService` ініціює транзакцію, викликавши `IUnitOfWork.begin()`.
+Далі виконуються дві паралельні, незалежні операції:
+Оновлення статусу замовлення `(ORDER)` на "Завершено" за допомогою `OrderRepository`.
+Додавання придбаних товарів до бібліотеки користувача `(USER_LIBRARY)` через `LibraryService` та `UserLibraryRepository`.
+Система чекає на завершення обох цих операцій. Тільки якщо обидві виконаються без помилок, транзакція буде підтверджена `(commit())`. Якщо ж виникне проблема в будь-якій з них, вся транзакція буде скасована `(rollback())`, щоб зберегти цілісність даних.
+Важливо зазначити, що сам процес оплати через платіжний шлюз не є частиною цієї локальної транзакції бази даних. `IUnitOfWork` охоплює лише зміни в локальних даних замовлення та бібліотеки користувача, але не зовнішню транзакцію оплати. Це створює потенційну проблему: якщо платіжний шлюз підтвердив оплату, але локальна транзакція бази даних не змогла завершитися успішно, може виникнути розбіжність – гроші отримано, але замовлення не позначено як завершене в системі. Для повного вирішення цієї проблеми потрібен додатковий механізм синхронізації між платежем та станом замовлення, який не розглядається в цій моделі.
+
 
 ## 5. Узгодження з попередніми моделями
-- `APP.app_type`, `APP.parent_game_id` → CatalogService / `IAppRepository`.
-- `USER_LIBRARY` → LibraryService / `IUserLibraryRepository`.
-- `ORDER.status`, `ORDER.user_id`, `ORDER.total_amount` → OrderService / `IOrderRepository`.
-- `ORDER_ITEM.order_id`, `app_id`, `price_at_purchase` → OrderService / `IOrderItemRepository`.
-- `submitOrder`, `getAppDetails`, `validateOwnership`, `processPayment`, `paymentSuccess`, `paymentFailed`, `paymentTimeoutError` → контракти й компоненти, що відображають повідомлення лабочки3.
-- ACID-вимога для локального завершення операції `ORDER` + `USER_LIBRARY` реалізована через `IUnitOfWork`, потрібний OrderService.
+
+- `APP.app_type`, `APP.parent_game_id` відповідають за дані, які надає CatalogService через `IAppRepository`.
+- `USER_LIBRARY` відповідає за роботу LibraryService та `IUserLibraryRepository`.
+- `ORDER.status`, `ORDER.user_id`, `ORDER.total_amount` обробляються OrderService через `IOrderRepository`.
+- `ORDER_ITEM.order_id`, `app_id`, `price_at_purchase` створюються та обробляються OrderService через `IOrderItemRepository`.
+- `submitOrder`, `getAppDetails`, `validateOwnership`, `processPayment`, `paymentSuccess`, `paymentFailed`, `paymentTimeoutError` відображені у відповідних контрактах і компонентах та відповідають повідомленням і результатам, описаним у моделях лабораторної роботи 3.
+- ACID-вимога для локального завершення операції `ORDER` + `USER_LIBRARY` реалізується через `IUnitOfWork`, який потрібен OrderService.
 
 ## 6. Результати UC-02
 UC-02 охоплює чотири основні сценарії розвитку подій: успішне завершення покупки, відхилення на етапі формування замовлення (через наявність дубліката або відсутність необхідної базової гри для DLC), відхилення платежу з боку платіжного шлюзу, або ж повна відсутність реакції від шлюзу. У випадку, коли шлюз не відповідає, передбачено два послідовні періоди очікування відповіді: перший триває 30 секунд, а після нього робиться повторний запит з тим самим orderId, який також має свій часовий ліміт. Важливо зазначити, що це один сценарій, який включає два послідовні таймаути, а не окремий п'ятий результат. Після другого невдалого очікування відповіді, статус замовлення буде змінено на Cancelled, і буде зареєстровано помилку paymentTimeoutError.
